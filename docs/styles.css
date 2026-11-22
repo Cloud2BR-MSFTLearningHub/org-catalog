@@ -946,3 +946,26 @@ html[data-theme="dark"] .cardTitle {
   color: var(--muted);
   font-size: 12px;
 }
+
+:root {
+  --header-bg: #003366;
+  --header-border: #00264d;
+  --link: #004a99;
+}
+
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+.button:focus-visible,
+.search:focus-visible,
+.select:focus-visible,
+.segButton:focus-visible,
+.card:focus-visible {
+  outline: 3px solid var(--link);
+  outline-offset: 3px;
+}
+
+.header :focus-visible {
+  outline-color: var(--header-fg);
+}
