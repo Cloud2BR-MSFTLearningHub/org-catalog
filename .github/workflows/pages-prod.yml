@@ -11,11 +11,10 @@ env:
 
 permissions:
   actions: write
-  contents: write
+  contents: read
   deployments: write
   pages: write
   id-token: write
-  models: read
 
 concurrency:
   group: pages
@@ -23,154 +22,37 @@ concurrency:
 
 jobs:
   translate:
-    name: Translate catalog (required)
+    name: Validate committed catalog translations
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20
-
-      - name: Resolve Models token
-        env:
-          TRAFFIC_TOKEN_ADMIN: ${{ secrets.TRAFFIC_TOKEN_ADMIN }}
-          TRAFFIC_TOKEN: ${{ secrets.TRAFFIC_TOKEN }}
-          MODELS_TOKEN_SECRET: ${{ secrets.MODELS_TOKEN }}
-          GITHUB_TOKEN_FALLBACK: ${{ github.token }}
-        run: |
-          set -euo pipefail
-
-          token=""
-          source=""
-
-          if [ -n "${TRAFFIC_TOKEN_ADMIN:-}" ]; then
-            token="$TRAFFIC_TOKEN_ADMIN"
-            source="TRAFFIC_TOKEN_ADMIN"
-          elif [ -n "${TRAFFIC_TOKEN:-}" ]; then
-            token="$TRAFFIC_TOKEN"
-            source="TRAFFIC_TOKEN"
-          elif [ -n "${MODELS_TOKEN_SECRET:-}" ]; then
-            token="$MODELS_TOKEN_SECRET"
-            source="MODELS_TOKEN"
-          elif [ -n "${GITHUB_TOKEN_FALLBACK:-}" ]; then
-            token="$GITHUB_TOKEN_FALLBACK"
-            source="github.token"
-          fi
-
-          if [ -z "$token" ]; then
-            echo "No token available. Expected one of: TRAFFIC_TOKEN_ADMIN, TRAFFIC_TOKEN, MODELS_TOKEN, or github.token." >&2
-            exit 1
-          fi
-
-          echo "Using Models token source: $source"
-          echo "::add-mask::$token"
-          echo "MODELS_TOKEN=$token" >> "$GITHUB_ENV"
-          echo "MODELS_TOKEN_SOURCE=$source" >> "$GITHUB_ENV"
-
-      - name: Preflight GitHub Models access
-        env:
-          TRANSLATE_MODEL: ${{ vars.TRANSLATE_MODEL || 'openai/gpt-4.1-mini' }}
+      - name: Validate catalog
         run: |
           python3 - <<'PY'
           import json
-          import time
-          import os
-          import urllib.error
-          import urllib.request
+          from pathlib import Path
 
-          endpoint = "https://models.github.ai/inference/chat/completions"
-          model = os.environ.get("TRANSLATE_MODEL", "openai/gpt-4.1-mini")
-          token = os.environ.get("MODELS_TOKEN", "")
-
-          if not token:
-            raise SystemExit("MODELS_TOKEN is missing. Configure one of: TRAFFIC_TOKEN_ADMIN, TRAFFIC_TOKEN, MODELS_TOKEN, or enable GITHUB_TOKEN Models access.")
-
-          payload = {
-            "model": model,
-            "messages": [
-              {"role": "system", "content": "Reply with OK."},
-              {"role": "user", "content": "OK"},
-            ],
-            "max_tokens": 5,
-            "temperature": 0,
-          }
-
-          def check(token_value):
-            if not token_value:
-              return 0
-            req = urllib.request.Request(
-              endpoint,
-              data=json.dumps(payload).encode("utf-8"),
-              headers={
-                "Authorization": f"Bearer {token_value}",
-                "Content-Type": "application/json",
-                "Accept": "application/json",
-              },
-              method="POST",
-            )
-            try:
-              with urllib.request.urlopen(req, timeout=30) as resp:
-                return resp.getcode()
-            except urllib.error.HTTPError as e:
-              return e.code
-            except Exception:
-              return 599
-
-          status = None
-          for attempt in range(4):
-            status = check(token)
-            if status == 200:
-              break
-            if status in (429, 500, 502, 503, 504, 599):
-              delay = 1.5 * (2 ** attempt)
-              print(f"Transient preflight status {status}, retrying in {delay:.1f}s...")
-              time.sleep(delay)
-              continue
-            break
-
-          if status in (401, 403):
-            raise SystemExit(
-              "GitHub Models preflight failed (HTTP %s). "
-              "Enable GitHub Models for the org/repo and ensure your PAT is valid/SSO-authorized (or allow Actions Models via GITHUB_TOKEN)."
-              % status
-            )
-
-          if status != 200:
-            print(
-              "Warning: GitHub Models preflight returned transient HTTP %s. "
-              "Continuing because translation step has retry/backoff."
-              % status
-            )
-
-          print("OK")
+          catalog = json.loads(Path("docs/catalog.json").read_text(encoding="utf-8"))
+          repositories = catalog["repos"]
+          if not isinstance(repositories, list) or not repositories:
+              raise SystemExit("Catalog must contain repositories.")
+          for repo in repositories:
+              for lang in ("es", "pt", "fr", "zh", "ja", "ko"):
+                  translated = repo.get("i18n", {}).get(lang)
+                  if not isinstance(translated, dict):
+                      raise SystemExit(f"{repo['name']}: missing {lang} translation")
+                  for field in ("title", "description"):
+                      if repo.get(field) and not str(translated.get(field, "")).strip():
+                          raise SystemExit(f"{repo['name']}: missing {lang} {field}")
+                  topics = translated.get("topics")
+                  if not isinstance(topics, list) or len(topics) != len(repo.get("topics", [])):
+                      raise SystemExit(f"{repo['name']}: invalid {lang} topics")
+                  if any(not isinstance(topic, str) or not topic.strip() for topic in topics):
+                      raise SystemExit(f"{repo['name']}: empty {lang} topic")
+          print(f"Validated translations for {len(repositories)} repositories.")
           PY
-
-      - name: Generate docs/catalog.json
-        env:
-          ORG_NAME: Cloud2BR-MSFTLearningHub
-          GITHUB_TOKEN: ${{ github.token }}
-          TRANSLATE_MODEL: ${{ vars.TRANSLATE_MODEL || 'openai/gpt-4.1-mini' }}
-          TRANSLATE_MODEL_FALLBACKS: ${{ vars.TRANSLATE_MODEL_FALLBACKS || 'openai/gpt-4.1-nano,openai/gpt-4o-mini,openai/gpt-4o' }}
-          TRANSLATE_MAX_RETRIES: ${{ vars.TRANSLATE_MAX_RETRIES || '0' }}
-          TRANSLATE_BATCH_SIZE: ${{ vars.TRANSLATE_BATCH_SIZE || '8' }}
-          TRANSLATE_REQUEST_SPACING_MS: ${{ vars.TRANSLATE_REQUEST_SPACING_MS || '1800' }}
-          TRANSLATE_TO: ${{ vars.TRANSLATE_TO || 'es,pt,fr,zh,ja,ko' }}
-          REQUIRE_TRANSLATIONS: 'true'
-        run: |
-          set +e
-          node scripts/fetch-catalog.mjs
-          status=$?
-          if [ "$status" -ne 0 ]; then
-            echo "::warning::Translation generation failed (status=$status). Falling back to committed docs/catalog.json."
-            git restore --source=HEAD -- docs/catalog.json || true
-          fi
-          if [ ! -f docs/catalog.json ]; then
-            echo "docs/catalog.json is missing and generation failed." >&2
-            exit "$status"
-          fi
 
       - name: Upload site artifact
         uses: actions/upload-pages-artifact@v3

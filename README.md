@@ -10,7 +10,7 @@ Last updated: 2026-04-28
 
 > A lightweight org repo catalog ([Cloud2BR Open Source Microsoft Cloud Sandbox - Learning Hub](https://github.com/Cloud2BR-MSFTLearningHub)) designed to be hosted with **GitHub Pages**:
 >
-> - Public catalog is generated at build time (GitHub Action) into `docs/catalog.json`.
+> - Public catalog and its card translations are maintained in `docs/catalog.json`.
 > - Site is static HTML/CSS/JS served from the `docs/` folder.
 > - By default, the **Private** button opens the org's private repo list on GitHub (no OAuth required).
 > - Optional: if you want private repos rendered *inside* this catalog UI, you need an OAuth callback handled by a tiny serverless endpoint (see below).
@@ -21,36 +21,19 @@ Last updated: 2026-04-28
 
 ## Quick start
 
-1) Configure GitHub Pages in your repo settings:
-      - **Settings → Pages → Build and deployment**
-      - Source: **Deploy from a branch**
-      - Branch: `main` (or `master`) / folder: `docs`
-2) Set your org name, this catalog is intended to index only: `https://github.com/Cloud2BR-MSFTLearningHub`. By default the generator targets `Cloud2BR-MSFTLearningHub`. Optional (only if you want to override locally or in a fork): add a repository variable named `ORG_NAME`:
-      - **Settings → Secrets and variables → Actions → Variables → New repository variable**
-      - Name: `ORG_NAME`
-      - Value: a GitHub org (e.g. `Cloud2BR-MSFTLearningHub`)
-3) Enable workflow write access. The workflow commits `docs/catalog.json` back to the repo. 
-      - **Settings → Actions → General → Workflow permissions**
-      - Select **Read and write permissions**
-4) Run the generator:
-      - Go to **Actions → Build catalog → Run workflow**
-      - Or wait for the nightly schedule.
-      Then open:
-      
-      - `/` for the catalog
+1) In **Settings → Pages → Build and deployment**, select **GitHub Actions**.
+2) Update `docs/catalog.json` locally when public repositories or translations change.
+3) Commit and push the updated catalog to `main`. The **Deploy GitHub Pages (with translations)** workflow validates and deploys the committed `docs/` content. It can also be started manually from the Actions tab.
 
-## Build-time translation (no runtime backend)
+The workflow does not automatically discover new repositories or update existing entries. Refresh the catalog and translations locally before publishing changes.
 
-The **Translate** dropdown can translate the app UI client-side. If you also want **repo card content** (descriptions + topics) translated on GitHub Pages without a runtime service, enable build-time translation in GitHub Actions.
+## Catalog translations
 
-1) Ensure GitHub Models access for this repo/org, then use the existing org secret `MODELS_TOKEN`
-   (if Models access is enabled for `GITHUB_TOKEN`, no additional secret is required).
-2) (Optional) Create a GitHub Actions variable `TRANSLATE_MODEL` (default: `openai/gpt-4.1-mini`).
-3) (Optional) Create a GitHub Actions variable `TRANSLATE_TO` (default: `es,pt,fr,zh,ja,ko`).
-4) Run **Actions → Build catalog** (or wait for nightly). The generator will embed translations into `docs/catalog.json`.
+The **Translate** dropdown supports Spanish, Portuguese, French, Chinese, Japanese, and Korean. Card titles, descriptions, and topics are stored in the `i18n` object of each catalog entry; UI labels are translated by the site. These card translations were generated locally by machine and should be reviewed by a fluent speaker, especially for technical terminology.
 
-> [!IMPORTANT]
-> The Pages workflow blocks deployment if translations cannot be generated (missing Models access or failed translation).
+For each entry, keep a nonempty translated title and description (when the source description is present) and a translated topics array matching the source topics in length and order for all six languages. The Pages workflow checks these requirements before publishing. Refresh translations when source text or topics change.
+
+GitHub Models was [retired on July 30, 2026](https://github.blog/changelog/2026-07-30-github-models-is-now-retired/). The legacy `scripts/fetch-catalog.mjs` translation integration depends on that retired service and is not used by the Pages workflow.
 
 ## Private section (GitHub OAuth)
 
@@ -75,8 +58,8 @@ The **Translate** dropdown can translate the app UI client-side. If you also wan
 ## Repo layout
 
 - `docs/` →  GitHub Pages site (static)
-- `scripts/fetch-catalog.mjs` →  generates `docs/catalog.json`
-- `.github/workflows/build-catalog.yml` →  scheduled + manual generator workflow
+- `scripts/fetch-catalog.mjs` →  legacy generator with a retired translation integration
+- `.github/workflows/pages-prod.yml` →  validates and deploys the committed catalog
 
 <!-- START BADGE -->
 <div align="center">
