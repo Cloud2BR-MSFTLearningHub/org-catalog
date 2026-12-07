@@ -10,7 +10,7 @@ Last updated: 2026-04-28
 
 > A lightweight org repo catalog ([Cloud2BR Open Source Microsoft Cloud Sandbox - Learning Hub](https://github.com/Cloud2BR-MSFTLearningHub)) designed to be hosted with **GitHub Pages**:
 >
-> - Public catalog and its card translations are maintained in `docs/catalog.json`.
+> - The Pages workflow refreshes the public catalog and embeds card translations at build time.
 > - Site is static HTML/CSS/JS served from the `docs/` folder.
 > - By default, the **Private** button opens the org's private repo list on GitHub (no OAuth required).
 > - Optional: if you want private repos rendered *inside* this catalog UI, you need an OAuth callback handled by a tiny serverless endpoint (see below).
@@ -22,18 +22,18 @@ Last updated: 2026-04-28
 ## Quick start
 
 1) In **Settings → Pages → Build and deployment**, select **GitHub Actions**.
-2) Update `docs/catalog.json` locally when public repositories or translations change.
-3) Commit and push the updated catalog to `main`. The **Deploy GitHub Pages (with translations)** workflow validates and deploys the committed `docs/` content. It can also be started manually from the Actions tab.
-
-The workflow does not automatically discover new repositories or update existing entries. Refresh the catalog and translations locally before publishing changes.
+2) Run **Deploy GitHub Pages (with translations)** from the Actions tab, or push to `main`. The workflow also runs daily.
+3) The workflow fetches public repository metadata, translates new or changed text, validates the catalog, and publishes the generated site. The generated catalog is deployed as an artifact; it is not automatically committed to `main`.
 
 ## Catalog translations
 
-The **Translate** dropdown supports Spanish, Portuguese, French, Chinese, Japanese, and Korean. Card titles, descriptions, and topics are stored in the `i18n` object of each catalog entry; UI labels are translated by the site. These card translations were generated locally by machine and should be reviewed by a fluent speaker, especially for technical terminology.
+The **Translate** dropdown supports Spanish, Portuguese, French, Chinese, Japanese, and Korean. Card titles, descriptions, and topics are stored in the `i18n` object of each catalog entry; UI labels are translated by the site. The workflow reuses translations for unchanged source text and translates new or changed text using offline models on the GitHub-hosted runner. Model files are downloaded and checked against pinned hashes; no translation API key is required.
 
-For each entry, keep a nonempty translated title and description (when the source description is present) and a translated topics array matching the source topics in length and order for all six languages. The Pages workflow checks these requirements before publishing. Refresh translations when source text or topics change.
+Translations are machine-generated and should be reviewed by a fluent speaker, especially for technical terminology. To correct a translation, edit the corresponding source text and `i18n` values in `docs/catalog.json` and commit the change. Committed translations take precedence when their source text matches the current metadata. Translations for other current entries are reused from the published catalog.
 
-GitHub Models was [retired on July 30, 2026](https://github.blog/changelog/2026-07-30-github-models-is-now-retired/). The legacy `scripts/fetch-catalog.mjs` translation integration depends on that retired service and is not used by the Pages workflow.
+The workflow tests the translation logic and validates repository names, required fields, translation coverage, encoding, and topic alignment before deployment. These checks do **not** verify the factual accuracy of repository documentation or guarantee translation quality. A failed refresh or validation fails the workflow and leaves the previously published site in place.
+
+GitHub Models was [retired on July 30, 2026](https://github.blog/changelog/2026-07-30-github-models-is-now-retired/). The workflow uses `CATALOG_SOURCE_ONLY=true` to bypass the generator's legacy Models integration. Scheduled GitHub Actions and model downloads use runner time and storage; check applicable GitHub usage limits.
 
 ## Private section (GitHub OAuth)
 
@@ -58,8 +58,9 @@ GitHub Models was [retired on July 30, 2026](https://github.blog/changelog/2026-
 ## Repo layout
 
 - `docs/` →  GitHub Pages site (static)
-- `scripts/fetch-catalog.mjs` →  legacy generator with a retired translation integration
-- `.github/workflows/pages-prod.yml` →  validates and deploys the committed catalog
+- `scripts/fetch-catalog.mjs` →  public repository metadata generator
+- `scripts/catalog_translation.py` →  offline translations and content validation
+- `.github/workflows/pages-prod.yml` →  refreshes, validates, and deploys the catalog
 
 <!-- START BADGE -->
 <div align="center">

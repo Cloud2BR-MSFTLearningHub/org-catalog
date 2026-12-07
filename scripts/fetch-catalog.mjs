@@ -859,8 +859,8 @@ async function main() {
         ...((repositoryImageUrl || previewImageUrl) ? { imageUrl: repositoryImageUrl || previewImageUrl } : {}),
         pagesUrl,
       };
-    } catch {
-      return r;
+    } catch (error) {
+      throw new Error(`Failed to refresh ${repo}: ${error.message}`, { cause: error });
     }
   });
 
@@ -903,7 +903,9 @@ async function main() {
   const payload = {
     generatedAt: new Date().toISOString(),
     org: ORG_NAME,
-    repos: await embedBuildTimeTranslations(enrichedWithKeywords.map(toRepoModel)),
+    repos: process.env.CATALOG_SOURCE_ONLY === 'true'
+      ? enrichedWithKeywords.map(toRepoModel)
+      : await embedBuildTimeTranslations(enrichedWithKeywords.map(toRepoModel)),
   };
 
   const outPath = path.join(process.cwd(), 'docs', 'catalog.json');

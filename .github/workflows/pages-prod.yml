@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - main
+  schedule:
+    - cron: '17 9 * * *'
   workflow_dispatch: {}
 
 env:
@@ -22,37 +24,54 @@ concurrency:
 
 jobs:
   translate:
-    name: Validate committed catalog translations
+    name: Refresh and validate catalog
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Validate catalog
-        run: |
-          python3 - <<'PY'
-          import json
-          from pathlib import Path
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
 
-          catalog = json.loads(Path("docs/catalog.json").read_text(encoding="utf-8"))
-          repositories = catalog["repos"]
-          if not isinstance(repositories, list) or not repositories:
-              raise SystemExit("Catalog must contain repositories.")
-          for repo in repositories:
-              for lang in ("es", "pt", "fr", "zh", "ja", "ko"):
-                  translated = repo.get("i18n", {}).get(lang)
-                  if not isinstance(translated, dict):
-                      raise SystemExit(f"{repo['name']}: missing {lang} translation")
-                  for field in ("title", "description"):
-                      if repo.get(field) and not str(translated.get(field, "")).strip():
-                          raise SystemExit(f"{repo['name']}: missing {lang} {field}")
-                  topics = translated.get("topics")
-                  if not isinstance(topics, list) or len(topics) != len(repo.get("topics", [])):
-                      raise SystemExit(f"{repo['name']}: invalid {lang} topics")
-                  if any(not isinstance(topic, str) or not topic.strip() for topic in topics):
-                      raise SystemExit(f"{repo['name']}: empty {lang} topic")
-          print(f"Validated translations for {len(repositories)} repositories.")
-          PY
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Test translation and validation
+        run: python -m unittest discover -s tests -p test_catalog_translation.py
+
+      - name: Restore offline models
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/org-catalog-models
+          key: catalog-offline-models-v1
+
+      - name: Install offline translation runtime
+        run: python -m pip install ctranslate2==4.9.1 sentencepiece==0.2.3
+
+      - name: Retrieve published translations
+        run: |
+          cp docs/catalog.json "$RUNNER_TEMP/catalog-committed.json"
+          curl --fail --silent --show-error --retry 3 \
+            "https://cloud2br-msftlearninghub.github.io/org-catalog/catalog.json?run=${GITHUB_RUN_ID}" \
+            --output "$RUNNER_TEMP/catalog-translations.json"
+
+      - name: Refresh public repository metadata
+        env:
+          ORG_NAME: Cloud2BR-MSFTLearningHub
+          GITHUB_TOKEN: ${{ github.token }}
+          CATALOG_SOURCE_ONLY: 'true'
+        run: node scripts/fetch-catalog.mjs
+
+      - name: Translate changed content and validate
+        env:
+          CATALOG_TRANSLATION_CACHE: ${{ runner.temp }}/catalog-translations.json
+          CATALOG_COMMITTED_CACHE: ${{ runner.temp }}/catalog-committed.json
+        run: python scripts/catalog_translation.py
 
       - name: Upload site artifact
         uses: actions/upload-pages-artifact@v3
